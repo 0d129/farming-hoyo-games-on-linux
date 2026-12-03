@@ -5,6 +5,7 @@
 #   ./zzz-od.sh enter         get from the title screen into the game world
 #   ./zzz-od.sh run [args]    enter the game, then one-dragon run; args: -i 1,2 (instances)  -c (close game after)
 #   ./zzz-od.sh app <app_id>  run one application, e.g. app charge_plan
+#   ./zzz-od.sh check         load OneDragon without the game (after an update); prints PASS
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 [ -f "$HERE/config.sh" ] && . "$HERE/config.sh"
 
@@ -28,6 +29,13 @@ done
 [ -f "$PY_DIR/ucrtbase.dll" ] || echo "warning: $PY_DIR/ucrtbase.dll missing, numpy will fail to load (see README)" >&2
 
 cd "$OD_DIR" || exit 1
+od() {
+  "$PROTON_DIR/files/bin/wine" "$(winpath "$PY_DIR/python.exe")" "$(winpath "$HERE/bootstrap.py")" "$@" </dev/null 2>&1 \
+    | grep --line-buffered -v -E 'use_kernel_writewatch|^Fontconfig error'
+  return "${PIPESTATUS[0]}"
+}
+# no game needed: stop the prefix's wineserver afterwards so it doesn't linger
+[ "$1" = check ] && { od check; rc=$?; pgrep -f "ZenlessZoneZero[.]exe" >/dev/null || "$PROTON_DIR/files/bin/wineserver" -k 2>/dev/null; exit $rc; }
 # Wine's own SetForegroundWindow is blocked by KDE focus-stealing prevention; raise from the X11 side.
 python3 "$HERE/raise_game.py" "steam_app_$ZZZ_APPID" || exit 1
 sleep 1
@@ -37,11 +45,6 @@ python3 "$HERE/xinput_server.py" "$ZZZ_OD_XINPUT_PORT" &
 XINPUT_PID=$!
 trap 'kill $XINPUT_PID 2>/dev/null' EXIT
 sleep 0.5
-od() {
-  "$PROTON_DIR/files/bin/wine" "$(winpath "$PY_DIR/python.exe")" "$(winpath "$HERE/bootstrap.py")" "$@" </dev/null 2>&1 \
-    | grep --line-buffered -v -E 'use_kernel_writewatch|^Fontconfig error'
-  return "${PIPESTATUS[0]}"
-}
 mode="${1:-run}"
 if [ "$mode" = run ]; then
   od enter || { echo "could not enter the game, not starting one-dragon" >&2; exit 1; }

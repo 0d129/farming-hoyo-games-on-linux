@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Raise and focus the game window (matched by X11 WM_CLASS, or by title with name=<title>) via EWMH
-_NET_ACTIVE_WINDOW (source=pager, so KDE allows it)."""
+_NET_ACTIVE_WINDOW (source=pager, so KDE allows it). With a second argument `minimize`, minimize it
+instead (ICCCM WM_CHANGE_STATE)."""
 import ctypes
 import ctypes.util
 import sys
 
-if len(sys.argv) != 2:
-    sys.exit('usage: raise_game.py steam_app_<APPID> | name=<window title>')
+if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ['minimize']):
+    sys.exit('usage: raise_game.py steam_app_<APPID> | name=<window title> [minimize]')
+MINIMIZE = sys.argv[2:] == ['minimize']
 WM_CLASS = sys.argv[1]
 
 x = ctypes.cdll.LoadLibrary(ctypes.util.find_library('X11'))
@@ -80,10 +82,10 @@ ev = XEvent()
 ev.xclient.type = 33  # ClientMessage
 ev.xclient.send_event = 1
 ev.xclient.window = target
-ev.xclient.message_type = x.XInternAtom(dpy, b'_NET_ACTIVE_WINDOW', 0)
+ev.xclient.message_type = x.XInternAtom(dpy, b'WM_CHANGE_STATE' if MINIMIZE else b'_NET_ACTIVE_WINDOW', 0)
 ev.xclient.format = 32
-ev.xclient.data[0] = 2  # source indication: pager
+ev.xclient.data[0] = 3 if MINIMIZE else 2  # IconicState / source indication: pager
 mask = (1 << 20) | (1 << 19)  # SubstructureRedirect | SubstructureNotify
 x.XSendEvent(dpy, ctypes.c_ulong(root), 0, ctypes.c_long(mask), ctypes.byref(ev))
 x.XFlush(dpy)
-print(f'raised game window 0x{target:x}')
+print(f'{"minimized" if MINIMIZE else "raised"} window 0x{target:x}')

@@ -23,3 +23,8 @@ DISCORD_WEBHOOK=""
 # GI_TIMEOUT=2400    # seconds before a step is stopped
 # ZZZ_TIMEOUT=1200
 # ARK_TIMEOUT=3600
+
+# updates.sh keeps the launchers, games and tools up to date (see README). It needs no settings.
+# UPDATES=0              # turn it off
+# UPDATE_WAIT=7200       # seconds a step waits for its game's update before it is skipped
+# HOYOPLAY_PREFIX="$HOME/Games/HoYoPlay/prefix"   # HoYoPlay's STEAM_COMPAT_DATA_PATH

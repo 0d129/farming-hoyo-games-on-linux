@@ -10,6 +10,8 @@
 | `farm-chain.sh` | 运行串联。`./farm-chain.sh` 跑全部步骤；`./farm-chain.sh zzz` 只跑指定的步骤（`genshin`、`zzz`、`arknights`）。 |
 | `farm-chain-cron.sh` | 给 cron 用的入口：从桌面会话借用 `DISPLAY`/`XAUTHORITY`/D-Bus，再运行 `farm-chain.sh`。 |
 | `kwin-rule.sh` | 仅 KDE：添加一条窗口规则，防止 BetterGI 的遮罩窗口被最大化（见[下文](#bettergi-报-cannot-show-window-when-showactivated-is-false-and-windowstate-is-set-to-maximized)）。 |
+| `updates.sh` | 无需任何点击，自动更新启动器、游戏和刷本工具（见[下文](#自动更新)）。 |
+| `window_click.py`、`hyp_gamedata.py` | `updates.sh` 的辅助脚本：点击启动器按钮；修正 HoYoPlay 记录的游戏路径。 |
 
 ## 每一步做什么
 
@@ -48,6 +50,32 @@ crontab -e
 0 1,6 * * * /path/to/farming-hoyo-games-on-linux/farm-chain/farm-chain-cron.sh
 ```
 运行时必须已经登录桌面（锁屏可以），机器也不能休眠。找不到桌面会话时，`farm-chain-cron.sh` 会把这一情况写进日志然后退出。
+
+## 自动更新
+
+`updates.sh` 自己把所有东西保持在最新，不需要任何设置（在 `config.sh` 里写 `UPDATES=0` 可关闭）。
+
+| 部分 | 如何更新 |
+|---|---|
+| HoYoPlay、鹰角启动器 | 它们自己更新。脚本让它们一直运行（最小化启动，不经过 Steam），并在每次刷本后重启，这样已下载的启动器更新会被应用。 |
+| 原神、绝区零 | 用 HoYoPlay 的版本接口对比已安装的 `game_version`。有新版本时，用 `--game=<id>` 重启 HoYoPlay 并点击“更新游戏”。在这里 HoYoPlay 不会自己开始更新游戏。 |
+| 明日方舟 | 鹰角启动器的日志里记录了主按钮的状态。状态为 `update_game` 时，脚本点击“更新游戏”，再在“所需空间”对话框里点“确认”。游戏内的资源更新由游戏和 MAA 自己处理。 |
+| BetterGI | 把 GitHub 最新发布的 `.7z` 解压覆盖安装目录。保留 `User/`（设置、脚本），旧版本留在 `BetterGI.prev/`。 |
+| OneDragon | `git` 快进到 `origin`。如果 `pyproject.toml`/`uv.lock` 有变化，用 Linux 版 [uv](https://github.com/astral-sh/uv)（`--python-platform x86_64-pc-windows-msvc`）把 Windows 依赖装进新的 `site-packages`。只有 `zzz-od.sh check`（在 Wine 下加载 OneDragon，不需要游戏）通过才保留这次更新。 |
+| MAA | 自己更新（已开启自动下载和自动安装）。 |
+
+运行时机：
+- **cron，每 10 分钟**（`farm-chain-cron.sh updates ensure`）：启动没在运行的启动器，并开始待更新的游戏。点击会移动真实鼠标，所以只在键盘鼠标 2 分钟无操作后才点。每 6 小时检查一次工具更新。farm-chain 运行期间什么都不做。
+- **每一步之前**（`updates.sh prepare <step>`）：先把这一步的游戏更新到最新（最多等 `UPDATE_WAIT`，2 小时），再更新这一步的工具。游戏仍不是最新时跳过这一步。然后在这一步期间停掉启动器：米哈游游戏运行在其他 prefix 里，HoYoPlay 看不到它们在运行，可能在刷本中途开始给文件打补丁。
+- **每一步之后**：如果某个工具自上次成功运行后被更新过，而现在启动失败（`tool hung at startup`、`tool closed`），就回滚，并且不再尝试这个版本。
+
+更新、等待和回滚都会出现在 Discord 汇总里。`updates.sh status` 显示已安装和最新的版本。日志：`~/.cache/farm-chain/updates.log`。
+```
+*/10 * * * * /path/to/farming-hoyo-games-on-linux/farm-chain/farm-chain-cron.sh updates ensure
+```
+
+### HoYoPlay 空间明明够却提示“磁盘空间不足”
+在 Wine 下，查询驱动器*根目录*（`Z:\` = `/`）的剩余空间时，返回的是 `/dev/shm` 的大小（几 GB）。查询驱动器里面的路径则返回真实值。HoYoPlay 检查的是游戏所在驱动器的根目录，所以游戏在 `Z:` 上时，任何比 `/dev/shm` 大的更新都会被拒绝。`updates.sh` 添加一个根目录就是游戏文件夹的 `G:` 盘，并把 HoYoPlay 里这些游戏的安装路径从 `Z:\home\...\Games\` 改到 `G:\`（`hyp_gamedata.py`，修改 HoYoPlay 的 MMKV 文件 `gamedata.dat`，备份在旁边）。
 
 ## 常见问题
 

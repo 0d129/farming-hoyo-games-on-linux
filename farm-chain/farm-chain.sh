@@ -158,8 +158,18 @@ start_game() {  # name appid game-exe; returns 0 once the game is running with a
 }
 
 run_step() {
-  local name=$1 appid=$2 game=$3 cmd=$4 tool=$5 timeout=$6 t tool_pid result
+  local name=$1 appid=$2 game=$3 cmd=$4 tool=$5 timeout=$6 t tool_pid result rc
   log "== $name: start"; notify "$name: starting"
+
+  # Bring the game (through its launcher) and the tool up to date first; see updates.sh
+  local prep
+  prep=$("$HERE/updates.sh" prepare "$name" 9>&-); rc=$?
+  STEP_NOTE=$(sed -n 's/^note: //p' <<<"$prep" | paste -sd ';' | sed 's/;/; /g')
+  if [ "$rc" != 0 ]; then
+    log "$name: the game is not up to date, skipping"; notify "$name: game not up to date"
+    STEP_RESULT="skipped, game not up to date"
+    return 1
+  fi
 
   local self=${SELF_LAUNCH[$name]:-0} seen=0
   if [ "$self" = 1 ]; then
@@ -235,16 +245,25 @@ for s in "${STEPS[@]}"; do
   IFS='|' read -r name appid game cmd tool timeout <<<"$s"
   if [ ${#want[@]} -gt 0 ] && [[ ! " ${want[*]} " == *" $name "* ]]; then continue; fi
   for ((try = 1; ; try++)); do
-    STEP_RESULT=
+    STEP_RESULT= STEP_NOTE=
     run_step "$name" "$appid" "$game" "$cmd" "$tool" "$timeout"; rc=$?
-    summary+=$'\n'"$([ "$rc" = 0 ] && echo "✅" || echo "❌") $name (attempt $try): $STEP_RESULT"
+    summary+=$'\n'"$([ "$rc" = 0 ] && echo "✅" || echo "❌") $name (attempt $try): $STEP_RESULT${STEP_NOTE:+ ($STEP_NOTE)}"
     [ "$rc" = 2 ] && [ "$try" -lt "$STEP_TRIES" ] || break
     log "$name: retrying the step (attempt $((try + 1)) of $STEP_TRIES)"
     sleep 10
   done
   [ "$rc" = 0 ] || failed=$((failed + 1))
+  # a tool updated since its last good run that now can't even start is rolled back (updates.sh)
+  if [ "$rc" = 0 ]; then "$HERE/updates.sh" result "$name" ok 9>&-
+  elif [[ "$STEP_RESULT" == "tool hung at startup"* || "$STEP_RESULT" == "tool closed"* ]]; then
+    rb=$("$HERE/updates.sh" result "$name" fail 9>&- | sed -n 's/^note: //p')
+    [ -n "$rb" ] && summary+=" ($rb)"
+  fi
   sleep 10
 done
 log "== chain finished, $failed step(s) failed or timed out"
 notify "chain finished ($failed failed)"
 discord "farm-chain $START: $([ "$failed" = 0 ] && echo "all steps OK" || echo "$failed step(s) failed or timed out")$summary"
+# start the launchers again (they were stopped for the steps); updates.sh skips while the lock is held
+exec 9>&-
+"$HERE/updates.sh" ensure >/dev/null

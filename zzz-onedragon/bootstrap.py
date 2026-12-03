@@ -8,6 +8,8 @@ Usage (via zzz-od.sh):  run [launcher args...]   -> one-dragon run (e.g. -i 1 -c
                         enter                    -> get from the title screen / login into the world
                         app <app_id>             -> run one application, e.g. app charge_plan
                         test                     -> capture + OCR self-test, saves a screenshot
+                        check                    -> load OneDragon (imports, patches, context, OCR
+                                                    models) without the game; used after an update
 """
 import os
 import site
@@ -129,6 +131,18 @@ def enter() -> int:
     return 0 if result.success else 1
 
 
+def check() -> int:
+    # Everything a run needs short of the game: catches missing packages and OneDragon changes that
+    # break the patches above. Prints PASS on success.
+    from one_dragon.base.controller import pc_controller_base  # noqa: F401  (patched for X11 clicks)
+    from zzz_od.application.zzz_application_launcher import main  # noqa: F401
+    from zzz_od.context.zzz_context import ZContext
+    ctx = ZContext()
+    ctx.init()
+    print('PASS', flush=True)
+    return 0
+
+
 def run_app(app_id: str) -> int:
     # Run a single application (e.g. charge_plan) the way the launcher runs one-dragon.
     from one_dragon.base.operation.application import application_const
@@ -147,8 +161,8 @@ def run_app(app_id: str) -> int:
 if __name__ == '__main__':
     mode = sys.argv[1] if len(sys.argv) > 1 else 'run'
     patch_back_to_world()
-    if mode in ('test', 'enter', 'app'):
-        code = selftest() if mode == 'test' else enter() if mode == 'enter' else run_app(sys.argv[2])
+    if mode in ('test', 'enter', 'app', 'check'):
+        code = {'test': selftest, 'enter': enter, 'check': check}.get(mode, lambda: run_app(sys.argv[2]))()
         sys.stdout.flush()
         os._exit(code)
     from zzz_od.application.zzz_application_launcher import main
