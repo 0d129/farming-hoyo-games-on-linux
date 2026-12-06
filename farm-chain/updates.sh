@@ -218,7 +218,15 @@ hoyo_start_update() {  # step
 # ---------------------------------------------------------------- Hypergryph launcher (Arknights)
 # Its log has the state of the main button: update_game = an update is out; downloading,
 # checking_download_zip, installing, checking_game_complete = busy; start_game = up to date.
-hg_state() { grep -aoE 'strState:[a-z_]+' "$HG_LOG" 2>/dev/null | tail -1 | cut -d: -f2; }
+# The state is logged only when it changes, and the launcher rotates games.log to games.1.log at
+# ~20 MB, so a launcher left running for a day can have no state line in games.log: look in both.
+hg_state() {
+  local f s
+  for f in "$HG_LOG" "${HG_LOG%.log}.1.log"; do
+    s=$(grep -aoE 'strState:[a-z_]+' "$f" 2>/dev/null | tail -1 | cut -d: -f2)
+    [ -n "$s" ] && { echo "$s"; return; }
+  done
+}
 hg_busy() { case "$(hg_state)" in downloading|checking_*|installing) return 0 ;; esac; writing hypergryph; }
 hg_start_update() {
   wine_running Arknights.exe && return 1
@@ -409,7 +417,9 @@ case "$1" in
             [ $t -ge "$UPDATE_WAIT" ] && break
             sleep 60; t=$((t + 75))
           done
-          if [ "$(hg_state)" != start_game ] && [ "$(hg_state)" != in_game ]; then
+          st=$(hg_state)
+          if [ -z "$st" ]; then log "arknights: launcher state unknown (no state line in its logs), assuming up to date"
+          elif [ "$st" != start_game ] && [ "$st" != in_game ]; then
             note "arknights: game not updated (launcher says $(hg_state))"; exit 1
           fi
           [ $t -gt 0 ] && note "arknights: game updated (waited $((t / 60)) min)"
